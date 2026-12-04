@@ -41,19 +41,27 @@ ID). The plugin keeps its own files in `psnbridge\data\`.
 ## Set the PSN account ID
 
 A console only accepts a pairing that names the PlayStation Network account signed in on it,
-by its account ID: an 8-byte number that is not your sign-in name or e-mail address. You need
-to set it once, before pairing:
+by its account ID. **The account ID is not your sign-in name (online ID) and not your e-mail
+address.** It is a number that PlayStation Network gives every account, and it is not shown
+anywhere on the console.
+
+XMouse asks for it when you choose PlayStation as your console (later: More > PSN account ID).
+It can be written as
+
+- the account number in decimal, about 19 digits, e.g. `1234567890123456789`;
+- base64, the form the chiaki tools print: 12 characters ending in `=`, e.g. `AbCdEfGhIjk=`;
+- 16 hex digits (the same eight bytes in the same order).
+
+These are the same ID in different spellings; XMouse and the plugin accept each of them. A
+number that happens to be exactly 16 digits long is read as hex; write `dec:` in front of it
+to say it is decimal.
+
+Without XMouse the ID can be set by hand:
 
 ```
 cd %APPDATA%\XMouse\config\plugins\psnbridge
 xmouse-psnbridge --set-account <id>
 ```
-
-`<id>` can be written as
-
-- base64, the form the chiaki tools print, e.g. `AbCdEfGhIjk=`;
-- 16 hex digits (the same eight bytes in the same order);
-- `dec:` followed by the account number in decimal, e.g. `dec:1234567890123456789`.
 
 `xmouse-psnbridge --show-account` prints what is stored.
 
@@ -62,8 +70,44 @@ you sign in to PSN in its settings, and chiaki ships a script, `psn-account-id.p
 prints it as base64 after you sign in to PSN in your browser. This plugin does not sign in
 to PSN and never sees your password.
 
-XMouse asks for the ID when you choose PlayStation as your console and passes it with each pairing request (the `extra` map of the `pair` message,
-key `account_id`); it is then stored the same way.
+Pages that look up a PSN profile by its sign-in name usually show the same ID, as the account
+number or in the base64 form ("encoded ID"); either can be typed in as it is. They only work
+while your profile is public.
+
+XMouse passes the ID to the plugin whenever it asks for the console list and with each pairing
+request (the `extra` map of the `list_consoles` and `pair` messages, key `account_id`). The
+plugin stores it in `psnbridge\data\psnbridge.json`, the same file `--set-account` writes.
+
+## If the console is not found
+
+The plugin looks for consoles by asking every network this PC is connected to. The console
+answers if it is switched on or in rest mode, has "Enable Remote Play" switched on (Settings >
+System > Remote Play) and, for rest mode, "Stay Connected to the Internet" (Settings > System >
+Power Saving > Features Available in Rest Mode).
+
+If XMouse still says "No consoles found":
+
+1. **Enter the console's IP address** in XMouse: More > PlayStation IP address. The console
+   shows it under Settings > Network > View Connection Status. The plugin then asks that
+   address directly, which also works on networks where the general search is not passed on
+   (guest Wi-Fi, some mesh and powerline setups, a PC with a VPN or several network adapters).
+   Give the console a fixed address in your router so it does not change.
+2. **Check the firewall on this PC.** The console's answer is an incoming packet for
+   `xmouse-psnbridge.exe`. Windows Firewall normally lets answers to a search through; a
+   stricter setting or another security program may not. Allow `xmouse-psnbridge.exe` (in
+   `%APPDATA%\XMouse\config\plugins\psnbridge`) for private networks.
+3. PC and console must be on the same home network. A VPN on the PC that takes over all
+   traffic has to be switched off or told to leave the local network alone.
+
+To see what the search does, run it by hand:
+
+```
+cd %APPDATA%\XMouse\config\plugins\psnbridge
+xmouse-psnbridge --find
+```
+
+It prints the addresses it asked and every console that answered. `xmouse-psnbridge --set-host
+<ip>` sets the console's address without XMouse (`--set-host none` removes it).
 
 ## Pairing
 
@@ -78,9 +122,14 @@ console answers with two keys, which the plugin stores in
 network start Remote Play on that console, so treat the file like a password. Deleting it
 (or the console's entry in it) unpairs this PC from the plugin's side.
 
-If pairing fails, the usual reasons are: the PIN expired or was mistyped, the account ID
-belongs to a different account than the one signed in on the console, or the console is in
-rest mode (it must be on, showing the PIN).
+If pairing fails, the message says which of these it was, as far as the console told:
+
+- **The PIN was not accepted:** it expired, was mistyped, or was already used. Open Link
+  Device again and use the PIN shown now.
+- **The account ID was not accepted:** it belongs to a different account than the one signed
+  in on the console, or it is a sign-in name and not the account ID (see above).
+- **The console did not answer:** it must be on (not in rest mode) and still showing the Link
+  Device screen with the PIN; see also "If the console is not found".
 
 ## Using it
 
@@ -118,8 +167,8 @@ rest mode (it must be on, showing the PIN).
 - If the console's user account has a login passcode, the console asks for it when Remote
   Play starts. XMouse's plugin protocol has no way to ask you for it, so the session ends
   with a message saying so.
-- Consoles are found by a broadcast on this PC's main network connection, plus a direct
-  question to the last known address of each paired console.
+- Consoles are found by a broadcast on each of this PC's network connections, plus a direct
+  question to the address you entered and to the last known address of each paired console.
 
 ## Build
 

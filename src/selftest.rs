@@ -102,6 +102,7 @@ fn account_ids() -> Result<(), String> {
     let id = [1u8, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef];
     check(account::parse_account_id("ASNFZ4mrze8=") == Ok(id), "base64")?;
     check(account::parse_account_id("0123456789abcdef") == Ok(id), "hex")?;
+    check(account::parse_account_id("42") == Ok(42u64.to_le_bytes()), "decimal")?;
     check(account::parse_account_id("nonsense").is_err(), "nonsense refused")
 }
 

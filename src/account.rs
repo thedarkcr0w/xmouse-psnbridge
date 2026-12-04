@@ -3,10 +3,15 @@
 //!
 //! The usual tools (chiaki's `psn-account-id.py`, chiaki-ng's login window) print it as
 //! base64, e.g. `AbCdEfGhIjk=`. Those eight bytes are the account's number in little-endian
-//! order, so three spellings are accepted:
+//! order, so these spellings are accepted:
 //! - base64 of the eight bytes (12 characters with the `=`, or 11 without);
+//! - the account number in decimal, as account lookup pages show it (about 19 digits);
 //! - hex of the eight bytes in the same order (16 hex digits, optionally `0x` in front);
-//! - `dec:` followed by the account number in decimal.
+//! - `dec:` followed by the account number in decimal (for the rare number that is exactly
+//!   16 digits long and would otherwise be read as hex).
+//!
+//! The sign-in name (online ID) is not the account ID and can't be turned into it here.
+//! People type it anyway, so it gets its own explanation instead of a format error.
 
 use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD};
 use base64::Engine;
@@ -31,6 +36,14 @@ pub fn parse_account_id(text: &str) -> Result<AccountId, String> {
             .map_err(|_| "After \"dec:\" the PSN account ID must be a whole number.".to_string())?;
         return Ok(n.to_le_bytes());
     }
+    // Only digits: the account number as lookup pages show it. Exactly 16 digits stays hex
+    // (below), which is what this program accepted first; real numbers are longer.
+    if text.len() != ACCOUNT_ID_SIZE * 2 && text.bytes().all(|b| b.is_ascii_digit()) {
+        let n: u64 = text
+            .parse()
+            .map_err(|_| "That number is too large to be a PSN account ID.".to_string())?;
+        return Ok(n.to_le_bytes());
+    }
     let hex = text
         .strip_prefix("0x")
         .or_else(|| text.strip_prefix("0X"))
@@ -48,16 +61,15 @@ pub fn parse_account_id(text: &str) -> Result<AccountId, String> {
     let decoded = STANDARD
         .decode(text)
         .or_else(|_| STANDARD_NO_PAD.decode(text))
-        .map_err(|_| {
-            "The PSN account ID must be base64 (like AbCdEfGhIjk=) or 16 hex digits.".to_string()
-        })?;
-    <AccountId>::try_from(decoded.as_slice()).map_err(|_| {
-        format!(
-            "The PSN account ID must be 8 bytes, but this decodes to {}.",
-            decoded.len()
-        )
-    })
+        .map_err(|_| NOT_AN_ACCOUNT_ID.to_string())?;
+    // Base64 of another length is no account ID either; most likely it is a sign-in name.
+    <AccountId>::try_from(decoded.as_slice()).map_err(|_| NOT_AN_ACCOUNT_ID.to_string())
 }
+
+/// What to say when the text is no account ID at all. Nearly always it is the sign-in name.
+pub const NOT_AN_ACCOUNT_ID: &str = "That is not a PSN account ID. It is not your sign-in name \
+     (online ID) or e-mail address: it is a long number (about 19 digits), or a 12-character \
+     code ending in \"=\". The PSNBridge README explains how to find it.";
 
 /// The spelling used in the settings file and in messages.
 pub fn to_base64(id: &AccountId) -> String {
@@ -128,6 +140,21 @@ mod tests {
             let e = parse_account_id(bad).unwrap_err();
             assert!(!e.is_empty(), "{bad:?}");
         }
-        assert!(parse_account_id("ASNF").unwrap_err().contains("8 bytes"));
+        // A sign-in name gets the explanation, not a remark about encodings.
+        for name in ["hello", "ASNF", "Cool_Gamer-99", "some.one@example.com", "xXDragonSlayerXx"] {
+            assert_eq!(parse_account_id(name).unwrap_err(), NOT_AN_ACCOUNT_ID, "{name:?}");
+        }
+    }
+
+    #[test]
+    fn a_plain_number_is_the_account_number() {
+        // What account lookup pages show, typed as it is.
+        let n: u64 = 1234567890123456789;
+        assert_eq!(parse_account_id("1234567890123456789").unwrap(), n.to_le_bytes());
+        assert_eq!(parse_account_id(" 42 ").unwrap(), 42u64.to_le_bytes());
+        assert_eq!(parse_account_id(&u64::MAX.to_string()).unwrap(), [0xff; 8]);
+        assert!(parse_account_id("99999999999999999999999").unwrap_err().contains("too large"));
+        // The same account in both spellings is the same eight bytes.
+        assert_eq!(parse_account_id(&to_base64(&n.to_le_bytes())).unwrap(), n.to_le_bytes());
     }
 }

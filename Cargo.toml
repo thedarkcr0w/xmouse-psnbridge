@@ -1,6 +1,6 @@
 [package]
 name = "xmouse-psnbridge"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "PlayStation Remote Play plugin for XMouse"
 license = "AGPL-3.0-only"
@@ -21,6 +21,16 @@ base64 = "0.22"
 # which XMouse copies into its own log.
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
+
+# Only to ask Windows which networks this PC is on (see src/netif.rs). The crate is already
+# part of the build through other dependencies.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_Networking_WinSock",
+] }
 
 [profile.release]
 opt-level = 3

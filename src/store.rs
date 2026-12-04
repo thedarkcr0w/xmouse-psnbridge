@@ -54,6 +54,10 @@ pub struct Store {
     /// Base64 of the eight account ID bytes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account_id: Option<String>,
+    /// The console's IP address, when the user gave one: it is asked directly, for networks
+    /// where the broadcast search doesn't reach the console or its answer is blocked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manual_host: Option<String>,
     /// Pairing records by console ID (the ID the console announces on the network).
     #[serde(default)]
     pub consoles: BTreeMap<String, Pairing>,
@@ -113,6 +117,11 @@ impl Store {
 
     pub fn set_account(&mut self, id: &AccountId) {
         self.account_id = Some(account::to_base64(id));
+    }
+
+    /// The address the user gave for the console, if it is one (the file can be edited by hand).
+    pub fn manual_host(&self) -> Option<std::net::Ipv4Addr> {
+        self.manual_host.as_deref()?.trim().parse().ok()
     }
 }
 

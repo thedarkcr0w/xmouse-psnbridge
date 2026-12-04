@@ -1,7 +1,7 @@
 {
   "id": "psnbridge",
   "name": "PSNBridge",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "platform": "PlayStation",
   "executable": "xmouse-psnbridge",
   "args": [],

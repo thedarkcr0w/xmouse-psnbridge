@@ -283,7 +283,8 @@ fn locate(
                 }
                 if began.elapsed() > if waking { WAKE_TIMEOUT } else { FIND_TIMEOUT } {
                     return Err("The console was not found. It must be switched on or in rest mode, and on \
-                                the same network as this PC."
+                                the same network as this PC. If it is, enter its IP address in XMouse \
+                                (More > PlayStation IP address)."
                         .into());
                 }
             }

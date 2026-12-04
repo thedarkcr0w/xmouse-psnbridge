@@ -11,8 +11,10 @@
 mod account;
 mod bridge;
 mod consoles;
+mod diag;
 mod h264;
 mod mapping;
+mod netif;
 mod out;
 mod proto;
 mod selftest;
@@ -30,8 +32,11 @@ xmouse-psnbridge: PlayStation Remote Play plugin for XMouse
 XMouse starts this program by itself. By hand it understands:
 
   --set-account <id>   remember the PSN account ID used for pairing
-                       (base64 like AbCdEfGhIjk=, or 16 hex digits, or dec:<number>)
+                       (the account number, or base64 like AbCdEfGhIjk=)
   --show-account       print the stored PSN account ID
+  --set-host <ip>      the console's IP address, for when the search doesn't find it
+                       (\"none\" to forget it)
+  --find               search for consoles now and print what answers
   --self-test          check this build (no network, no console needed)
   --data-dir <folder>  use this folder for settings instead of the default
                        (the \"data\" folder next to this program, which is where
@@ -66,7 +71,7 @@ fn init_logging() {
     };
     // stdout belongs to the protocol: every log line must go to stderr.
     let _ = tracing_subscriber::fmt()
-        .with_writer(std::io::stderr)
+        .with_writer(|| diag::LogWriter)
         .with_ansi(false)
         .without_time()
         .with_max_level(level)
@@ -94,6 +99,59 @@ fn set_account(data_dir: &std::path::Path, text: Option<&str>) -> ExitCode {
         Ok(()) => {
             println!("PSN account ID saved in {}", Store::path(data_dir).display());
             println!("(as base64: {})", account::to_base64(&id));
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("{e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn set_host(data_dir: &std::path::Path, text: Option<&str>) -> ExitCode {
+    let Some(text) = text else {
+        eprintln!("--set-host needs the console's IP address after it (or \"none\").");
+        return ExitCode::from(2);
+    };
+    let (mut store, problem) = Store::load(data_dir);
+    if let Some(p) = problem {
+        eprintln!("warning: {p}");
+    }
+    let text = if text.eq_ignore_ascii_case("none") { "" } else { text };
+    if let Err(e) = consoles::set_manual_host(&mut store, text) {
+        eprintln!("{e}");
+        return ExitCode::from(2);
+    }
+    match store.save(data_dir) {
+        Ok(()) => {
+            match store.manual_host() {
+                Some(ip) => println!("The console will be asked directly at {ip}."),
+                None => println!("No console address is set any more."),
+            }
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("{e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// `--find`: the search XMouse triggers, run by hand, saying where it asked. For working out
+/// why no console shows up.
+fn find(data_dir: &std::path::Path) -> ExitCode {
+    let (store, _) = Store::load(data_dir);
+    let asks = consoles::asks(&netif::local_networks(), &consoles::known_hosts(&store));
+    println!("Asking: {}", consoles::asked_addresses(&asks).join(", "));
+    match consoles::search_at(std::time::Duration::from_secs(3), &asks, &|_| false) {
+        Ok(found) if found.is_empty() => {
+            println!("{}", consoles::NOTHING_ANSWERED);
+            ExitCode::FAILURE
+        }
+        Ok(found) => {
+            for f in found {
+                println!("{} \"{}\" at {} ({:?}), ID {}", f.model, f.name, f.addr, f.state, f.id);
+            }
             ExitCode::SUCCESS
         }
         Err(e) => {
@@ -136,6 +194,12 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         };
+    }
+    if let Some(text) = value_of(&args, "--set-host") {
+        return set_host(&data_dir, text);
+    }
+    if has("--find") {
+        return find(&data_dir);
     }
     if !has("--xmouse-plugin") {
         print!("{USAGE}");

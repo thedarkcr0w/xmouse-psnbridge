@@ -128,7 +128,13 @@ pub enum ToPlugin {
         #[serde(default)]
         audio_codecs: Vec<String>,
     },
-    ListConsoles,
+    ListConsoles {
+        /// What XMouse knows that helps finding consoles: `account_id` (stored for pairing)
+        /// and `host` (the console's IP address, typed in by the user). Older XMouse
+        /// versions send none.
+        #[serde(default)]
+        extra: BTreeMap<String, String>,
+    },
     Pair {
         console_id: String,
         #[serde(default)]
@@ -347,7 +353,13 @@ mod tests {
     #[test]
     fn host_messages_parse_from_the_documented_json() {
         let p = |v: serde_json::Value| parse_control(v.to_string().as_bytes());
-        assert_eq!(p(json!({ "type": "list_consoles" })), Some(ToPlugin::ListConsoles));
+        assert_eq!(p(json!({ "type": "list_consoles" })), Some(ToPlugin::ListConsoles { extra: BTreeMap::new() }));
+        assert_eq!(
+            p(json!({ "type": "list_consoles", "extra": { "host": "192.168.1.50" } })),
+            Some(ToPlugin::ListConsoles {
+                extra: BTreeMap::from([("host".to_string(), "192.168.1.50".to_string())])
+            })
+        );
         assert_eq!(p(json!({ "type": "request_keyframe" })), Some(ToPlugin::RequestKeyframe));
         assert_eq!(p(json!({ "type": "stop" })), Some(ToPlugin::Stop));
         assert_eq!(
@@ -407,6 +419,9 @@ mod tests {
                 bitrate_kbps: 0
             })
         );
+        // A message without fields may still carry some: that is how `list_consoles` gained
+        // its `extra` map without confusing plugin versions that knew it without one.
+        assert_eq!(p(r#"{"type":"stop","extra":{"host":"192.168.1.50"}}"#), Some(ToPlugin::Stop));
         for bad in [
             "",
             "{",

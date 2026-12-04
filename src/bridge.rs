@@ -58,10 +58,10 @@ pub fn serve(mut input: impl Read, out: &Out) {
                     capabilities: vec!["pairing".into(), "wake".into(), "rumble".into()],
                 });
             }
-            ToPlugin::ListConsoles => {
-                let (consoles, problem) = consoles::list(&data_dir);
-                if let Some(p) = problem {
-                    out.log("warn", &p);
+            ToPlugin::ListConsoles { extra } => {
+                let (consoles, notes) = consoles::list(&data_dir, &extra);
+                for note in notes {
+                    out.log("warn", &note);
                 }
                 out.control(&FromPlugin::Consoles { consoles });
             }
@@ -194,6 +194,39 @@ mod tests {
         assert_eq!(statuses.last().unwrap()["error"], "This console is not paired yet.");
         assert_eq!(statuses.iter().filter(|m| m["phase"] == "ended").count(), 1);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The bug report "PSN ID doesn't get saved through the app": what XMouse sends along
+    /// with its question for the console list is in the settings file afterwards, without
+    /// any pairing and without the command line.
+    #[test]
+    fn the_account_and_the_address_from_xmouse_are_saved_when_it_asks_for_consoles() {
+        let dir = crate::store::test_dir("bridge-remember");
+        let mut input = hello(&dir);
+        // 127.0.0.1 as "the console's address": the search then only asks this PC itself
+        // (plus the usual broadcast), and nothing there answers.
+        input.extend(frame(json!({ "type": "list_consoles",
+                                   "extra": { "account_id": "1234567890123456789", "host": "127.0.0.1" } })));
+        input.extend(frame(json!({ "type": "stop" })));
+        let messages = converse(input).messages();
+        assert_eq!(messages.last().unwrap()["type"], "consoles");
+        let (store, problem) = crate::store::Store::load(&dir);
+        assert_eq!(problem, None);
+        assert_eq!(store.account(), Some(1234567890123456789u64.to_le_bytes()));
+        assert_eq!(store.manual_host(), Some(std::net::Ipv4Addr::LOCALHOST));
+        // The file is the one the command line writes too.
+        assert!(crate::store::Store::path(&dir).is_file());
+
+        // A sign-in name instead of the ID: nothing is stored, and the log says why.
+        let dir2 = crate::store::test_dir("bridge-remember-bad");
+        let mut input = hello(&dir2);
+        input.extend(frame(json!({ "type": "list_consoles", "extra": { "account_id": "Cool_Gamer-99", "host": "" } })));
+        let messages = converse(input).messages();
+        assert!(messages.iter().any(|m| m["type"] == "log"
+            && m["text"].as_str().unwrap().contains("not a PSN account ID")));
+        assert_eq!(crate::store::Store::load(&dir2).0.account(), None);
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&dir2);
     }
 
     /// The nonsense XMouse's example plugin is built to survive, sent to this plugin.
